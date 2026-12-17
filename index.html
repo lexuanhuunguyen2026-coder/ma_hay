@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pure Gesture 3D Particle Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Three.js & MediaPipe Hands -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #04060d;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    #three-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    #three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .glass-surface {
+      background: rgba(9, 14, 26, 0.62);
+      backdrop-filter: blur(20px) saturate(150%);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .mirrored {
+      transform: scaleX(-1);
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+
+    .float-slow {
+      animation: floatSlow 3.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-[#04060d] text-slate-100 antialiased">
+
+  <!-- Fullscreen 3D Three.js Canvas -->
+  <div id="three-container">
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <!-- Minimal Top HUD: Pure Gesture Telemetry & Status -->
+  <header class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between gap-3 pointer-events-none">
+    <div class="glass-surface rounded-2xl px-4 py-2.5 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 1 1 3 0m-3 6a1.5 1.5 0 0 0-3 0v2a7.5 7.5 0 0 0 15 0v-5a1.5 1.5 0 0 0-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 0 1 3 0v1m0 0V11m0-5.5a1.5 1.5 0 0 1 3 0v3m0 0V11" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold tracking-tight bg-gradient-to-r from-white via-cyan-200 to-fuchsia-200 bg-clip-text text-transparent">
+            Pure Gesture 3D Particles
+          </span>
+          <span id="cam-status-pill" class="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300">
+            <span id="cam-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="cam-status-label">Waiting Camera</span>
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400 hidden sm:block">
+          100% điều khiển bằng cử chỉ tay qua camera • Không dùng phím bấm
+        </p>
+      </div>
+    </div>
+
+    <div class="glass-surface rounded-2xl px-3.5 py-2 flex items-center gap-3.5 text-xs font-mono">
+      <div>
+        <span class="text-slate-400">HANDS</span>
+        <span id="hud-hands" class="text-fuchsia-400 font-semibold ml-1">0</span>
+      </div>
+      <span class="text-white/15">|</span>
+      <div>
+        <span class="text-slate-400">POSE</span>
+        <span id="hud-pose" class="text-cyan-300 font-semibold ml-1">0</span>
+      </div>
+      <span class="text-white/15 hidden sm:inline">|</span>
+      <div class="hidden sm:block">
+        <span class="text-slate-400">ZOOM</span>
+        <span id="hud-zoom" class="text-amber-300 font-semibold ml-1">1.00x</span>
+      </div>
+      <span class="text-white/15 hidden md:inline">|</span>
+      <div class="hidden md:block">
+        <span class="text-slate-400">FPS</span>
+        <span id="hud-fps" class="text-emerald-400 font-semibold ml-1">60</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Center-Top Active Creation Indicator -->
+  <div class="fixed top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+    <div id="active-creation-badge" class="glass-surface rounded-full px-4 py-1.5 flex items-center gap-2.5 text-xs sm:text-sm font-medium">
+      <span id="creation-icon" class="text-base">🪐</span>
+      <span id="creation-title" class="font-semibold text-white">Sao Thổ 3D (Saturn)</span>
+      <span id="creation-hint" class="text-[11px] font-mono text-cyan-300/90">1 ngón</span>
+    </div>
+  </div>
+
+  <!-- Camera Activation Overlay (Shown when camera has not started yet) -->
+  <div id="camera-gate" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-md">
+    <div class="glass-surface float-slow max-w-md w-full rounded-3xl p-6 sm:p-7 text-center border border-white/15">
+      <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-xl shadow-indigo-500/30">
+        <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z" />
+        </svg>
+      </div>
+
+      <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white mb-2">
+        Khởi Động Camera Cử Chỉ
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
+        Không sử dụng phím bấm. Bật camera để điều khiển <span class="text-cyan-300 font-semibold">36,000+ hạt 3D</span> bằng số ngón tay và khoảng cách 2 bàn tay.
+      </p>
+
+      <div class="grid grid-cols-2 gap-2 text-left text-[11px] bg-white/5 rounded-2xl p-3.5 border border-white/10 mb-5">
+        <div class="flex items-center gap-2"><span class="font-mono text-cyan-300 font-bold">1</span><span>Sao Thổ 3D</span></div>
+        <div class="flex items-center gap-2"><span class="font-mono text-pink-300 font-bold">2 / 6</span><span>I LOVE CODE</span></div>
+        <div class="flex items-center gap-2"><span class="font-mono text-emerald-300 font-bold">3</span><span>Cây Thông 3D</span></div>
+        <div class="flex items-center gap-2"><span class="font-mono text-amber-300 font-bold">5</span><span>Hộp Quà 3D</span></div>
+        <div class="flex items-center gap-2"><span class="font-mono text-fuchsia-300 font-bold">2 Tay</span><span>Phóng To / Thu Nhỏ</span></div>
+        <div class="flex items-center gap-2"><span class="font-mono text-purple-300 font-bold">0 / Nắm</span><span>Bùng Nổ Hạt</span></div>
+      </div>
+
+      <button id="start-camera-btn" type="button" class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-fuchsia-500 hover:brightness-110 active:scale-[0.99] transition font-bold text-sm text-white shadow-lg shadow-indigo-500/35 cursor-pointer">
+        Bật Camera & Bắt Đầu Cử Chỉ
+      </button>
+
+      <p id="camera-error-box" class="hidden mt-3.5 text-xs text-rose-300 bg-rose-950/50 border border-rose-500/30 rounded-xl p-3 leading-relaxed"></p>
+      <div id="camera-diagnostics-box" class="hidden mt-2.5 text-[11px] font-mono text-left text-slate-300 bg-white/5 border border-white/10 rounded-xl p-3 space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- Live Webcam + Skeleton Overlay Corner Frame -->
+  <div class="fixed bottom-4 left-4 z-20 w-44 sm:w-60 rounded-2xl overflow-hidden glass-surface">
+    <div class="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-black/45 text-[11px] font-mono">
+      <div class="flex items-center gap-1.5 text-slate-300">
+        <span id="skeleton-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span>Hand Landmarks</span>
+      </div>
+      <span id="two-hand-zoom-tag" class="hidden text-amber-300 font-semibold">2-HAND ZOOM</span>
+    </div>
+    <div class="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+      <video id="webcam-video" class="mirrored w-full h-full object-cover opacity-85" playsinline muted></video>
+      <canvas id="skeleton-canvas" class="mirrored absolute inset-0 w-full h-full pointer-events-none"></canvas>
+      <div id="cam-idle-placeholder" class="absolute inset-0 flex flex-col items-center justify-center p-2 text-center bg-slate-950/90 text-[11px] text-slate-400">
+        <span>Đang chờ bật camera...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Compact Translucent Gesture Legend (Bottom-Right) -->
+  <aside class="fixed bottom-4 right-4 z-20 hidden md:flex flex-col gap-1.5 glass-surface rounded-2xl p-3.5 w-64 text-xs">
+    <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-0.5">
+      Gesture Map (Pure Hand Control)
+    </div>
+    <div id="legend-1" class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 border border-white/5 transition">
+      <span class="text-slate-200">🪐 Sao Thổ 3D</span>
+      <span class="font-mono text-[11px] text-cyan-300">1 ngón</span>
+    </div>
+    <div id="legend-2_6" class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 border border-white/5 transition">
+      <span class="text-slate-200">💖 I LOVE CODE</span>
+      <span class="font-mono text-[11px] text-pink-300">2 / 6 ngón</span>
+    </div>
+    <div id="legend-3" class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 border border-white/5 transition">
+      <span class="text-slate-200">🎄 Cây Thông 3D</span>
+      <span class="font-mono text-[11px] text-emerald-300">3 ngón</span>
+    </div>
+    <div id="legend-5" class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 border border-white/5 transition">
+      <span class="text-slate-200">🎁 Hộp Quà 3D</span>
+      <span class="font-mono text-[11px] text-amber-300">5 ngón</span>
+    </div>
+    <div id="legend-two_hands" class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 border border-white/5 transition">
+      <span class="text-slate-200">🔍 Phóng To / Thu Nhỏ</span>
+      <span class="font-mono text-[11px] text-fuchsia-300">2 bàn tay</span>
+    </div>
+    <div id="legend-0" class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 border border-white/5 transition">
+      <span class="text-slate-200">✨ Bùng Nổ Hạt</span>
+      <span class="font-mono text-[11px] text-purple-300">0 / Nắm đấm</span>
+    </div>
+  </aside>
+
+  <script>
+    /**
+     * =========================================================================
+     * PURE GESTURE 3D PARTICLE STUDIO
+     * - 100% gesture-driven via MediaPipe Hands (zero keyboard listeners,
+     *   zero physical mode/action buttons).
+     * - 36,000+ Three.js WebGL particles with smooth spring/morph physics,
+     *   additive glow sprites, ambient starfield/dust, hand-following 3D aura
+     *   trail, two-hand distance zoom & tilt, and optional Web Audio chime.
+     * =========================================================================
+     */
+    (function () {
+      'use strict';
+
+      const PARTICLE_COUNT = 36000;
+      const AMBIENT_COUNT = 2600;
+
+      const state = {
+        mode: 'saturn', // 'saturn' | 'love_code' | 'tree' | 'gift' | 'burst'
+        targetZoom: 1.0,
+        currentZoom: 1.0,
+        handCount: 0,
+        poseCode: '0',
+        twoHandActive: false,
+        twoHandBaseDist: null,
+        twoHandBaseZoom: 1.0,
+        smoothedHandPos: new THREE.Vector3(0, 0, 0),
+        hasHandAura: false,
+        stableCandidate: null,
+        stableFrames: 0,
+        cameraStarted: false,
+        time: 0,
+        audioCtx: null,
+      };
+
+      const MODE_CONFIG = {
+        saturn: {
+          icon: '🪐',
+          title: 'Sao Thổ 3D (Saturn)',
+          hint: '1 ngón',
+          legendId: 'legend-1',
+          primary: new THREE.Color('#38bdf8'),
+          secondary: new THREE.Color('#818cf8'),
+          accent: new THREE.Color('#f472b6'),
+          gold: new THREE.Color('#fde047'),
+          fog: new THREE.Color('#040711'),
+          freq: 261.63,
+        },
+        love_code: {
+          icon: '💖',
+          title: 'I LOVE CODE',
+          hint: '2 / 6 ngón',
+          legendId: 'legend-2_6',
+          primary: new THREE.Color('#f472b6'),
+          secondary: new THREE.Color('#38bdf8'),
+          accent: new THREE.Color('#c084fc'),
+          gold: new THREE.Color('#fda4af'),
+          fog: new THREE.Color('#0c0512'),
+          freq: 329.63,
+        },
+        tree: {
+          icon: '🎄',
+          title: 'Cây Thông 3D (Christmas Tree)',
+          hint: '3 ngón',
+          legendId: 'legend-3',
+          primary: new THREE.Color('#10b981'),
+          secondary: new THREE.Color('#34d399'),
+          accent: new THREE.Color('#fb7185'),
+          gold: new THREE.Color('#fde047'),
+          fog: new THREE.Color('#030d09'),
+          freq: 392.0,
+        },
+        gift: {
+          icon: '🎁',
+          title: 'Hộp Quà 3D (Gift Box)',
+          hint: '5 ngón',
+          legendId: 'legend-5',
+          primary: new THREE.Color('#f43f5e'),
+          secondary: new THREE.Color('#e11d48'),
+          accent: new THREE.Color('#38bdf8'),
+          gold: new THREE.Color('#fbbf24'),
+          fog: new THREE.Color('#0e060c'),
+          freq: 440.0,
+        },
+        burst: {
+          icon: '✨',
+          title: 'Bùng Nổ Hạt (Cosmic Burst)',
+          hint: '0 / Nắm đấm',
+          legendId: 'legend-0',
+          primary: new THREE.Color('#c084fc'),
+          secondary: new THREE.Color('#22d3ee'),
+          accent: new THREE.Color('#fb7185'),
+          gold: new THREE.Color('#facc15'),
+          fog: new THREE.Color('#070412'),
+          freq: 196.0,
+        },
+      };
+
+      const dom = {
+        container: document.getElementById('three-container'),
+        canvas: document.getElementById('three-canvas'),
+        camStatusDot: document.getElementById('cam-status-dot'),
+        camStatusLabel: document.getElementById('cam-status-label'),
+        hudHands: document.getElementById('hud-hands'),
+        hudPose: document.getElementById('hud-pose'),
+        hudZoom: document.getElementById('hud-zoom'),
+        hudFps: document.getElementById('hud-fps'),
+        creationIcon: document.getElementById('creation-icon'),
+        creationTitle: document.getElementById('creation-title'),
+        creationHint: document.getElementById('creation-hint'),
+        cameraGate: document.getElementById('camera-gate'),
+        startCameraBtn: document.getElementById('start-camera-btn'),
+        cameraErrorBox: document.getElementById('camera-error-box'),
+        cameraDiagnosticsBox: document.getElementById('camera-diagnostics-box'),
+        skeletonDot: document.getElementById('skeleton-dot'),
+        twoHandZoomTag: document.getElementById('two-hand-zoom-tag'),
+        video: document.getElementById('webcam-video'),
+        skeletonCanvas: document.getElementById('skeleton-canvas'),
+        camIdlePlaceholder: document.getElementById('cam-idle-placeholder'),
+      };
+
+      // Subtle Web Audio harmonic chime on gesture mode transition (optional, gentle)
+      function playGestureChime(freq) {
+        try {
+          if (!state.audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            state.audioCtx = new AudioContextClass();
+          }
+          if (state.audioCtx.state === 'suspended') {
+            state.audioCtx.resume();
+          }
+          const osc = state.audioCtx.createOscillator();
+          const gain = state.audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, state.audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.25, state.audioCtx.currentTime + 0.22);
+
+          gain.gain.setValueAtTime(0.001, state.audioCtx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.035, state.audioCtx.currentTime + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, state.audioCtx.currentTime + 0.35);
+
+          osc.connect(gain);
+          gain.connect(state.audioCtx.destination);
+          osc.start();
+          osc.stop(state.audioCtx.currentTime + 0.36);
+        } catch (_) {
+          // Ignore audio restrictions silently
+        }
+      }
+
+      // Soft radial glow sprite texture
+      function makeGlowTexture() {
+        const size = 128;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+        g.addColorStop(0.25, 'rgba(255, 255, 255, 0.85)');
+        g.addColorStop(0.6, 'rgba(255, 255, 255, 0.22)');
+        g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, size, size);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      // =========================================================================
+      // THREE.JS SCENE, 36,000+ PARTICLES, STARFIELD & HAND AURA
+      // =========================================================================
+      let scene, camera, renderer;
+      let mainGeometry, mainMaterial, mainPoints;
+      let starGeometry, starMaterial, starPoints;
+      let auraGeometry, auraMaterial, auraPoints;
+
+      const positions = new Float32Array(PARTICLE_COUNT * 3);
+      const velocities = new Float32Array(PARTICLE_COUNT * 3);
+      const targets = new Float32Array(PARTICLE_COUNT * 3);
+      const colors = new Float32Array(PARTICLE_COUNT * 3);
+      const targetColors = new Float32Array(PARTICLE_COUNT * 3);
+      const seeds = new Float32Array(PARTICLE_COUNT);
+
+      const AURA_COUNT = 220;
+      const auraPositions = new Float32Array(AURA_COUNT * 3);
+      const auraColors = new Float32Array(AURA_COUNT * 3);
+
+      const orbitState = {
+        yaw: 0.35,
+        pitch: 1.22,
+        distance: 15.0,
+        targetYaw: 0.35,
+        targetPitch: 1.22,
+        targetDistance: 15.0,
+      };
+
+      function initThree() {
+        const cfg = MODE_CONFIG[state.mode];
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(cfg.fog.getHex(), 0.022);
+
+        const w = dom.container.clientWidth || window.innerWidth;
+        const h = dom.container.clientHeight || window.innerHeight;
+        camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 220);
+
+        renderer = new THREE.WebGLRenderer({
+          canvas: dom.canvas,
+          antialias: true,
+          powerPreference: 'high-performance',
+        });
+        renderer.setSize(w, h);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setClearColor(cfg.fog, 1);
+
+        const glowTex = makeGlowTexture();
+
+        // Main 36,000-particle system
+        mainGeometry = new THREE.BufferGeometry();
+        mainGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        mainGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        mainMaterial = new THREE.PointsMaterial({
+          size: 0.135,
+          map: glowTex,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          sizeAttenuation: true,
+        });
+
+        mainPoints = new THREE.Points(mainGeometry, mainMaterial);
+        scene.add(mainPoints);
+
+        // Ambient Starfield & Floating Dust (2,600 particles)
+        starGeometry = new THREE.BufferGeometry();
+        const starPos = new Float32Array(AMBIENT_COUNT * 3);
+        const starCol = new Float32Array(AMBIENT_COUNT * 3);
+        for (let i = 0; i < AMBIENT_COUNT; i++) {
+          starPos[i * 3] = (Math.random() - 0.5) * 65;
+          starPos[i * 3 + 1] = (Math.random() - 0.5) * 44;
+          starPos[i * 3 + 2] = (Math.random() - 0.5) * 65;
+          const lum = 0.25 + Math.random() * 0.65;
+          starCol[i * 3] = lum * 0.9;
+          starCol[i * 3 + 1] = lum * 0.96;
+          starCol[i * 3 + 2] = lum;
+        }
+        starGeometry.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        starGeometry.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+
+        starMaterial = new THREE.PointsMaterial({
+          size: 0.11,
+          map: glowTex,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.6,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        starPoints = new THREE.Points(starGeometry, starMaterial);
+        scene.add(starPoints);
+
+        // Hand-following 3D Aura Trail particles
+        auraGeometry = new THREE.BufferGeometry();
+        for (let i = 0; i < AURA_COUNT; i++) {
+          auraPositions[i * 3] = 0;
+          auraPositions[i * 3 + 1] = -999;
+          auraPositions[i * 3 + 2] = 0;
+          auraColors[i * 3] = 0.3;
+          auraColors[i * 3 + 1] = 0.85;
+          auraColors[i * 3 + 2] = 1.0;
+        }
+        auraGeometry.setAttribute('position', new THREE.BufferAttribute(auraPositions, 3));
+        auraGeometry.setAttribute('color', new THREE.BufferAttribute(auraColors, 3));
+
+        auraMaterial = new THREE.PointsMaterial({
+          size: 0.22,
+          map: glowTex,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        auraPoints = new THREE.Points(auraGeometry, auraMaterial);
+        scene.add(auraPoints);
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          seeds[i] = Math.random() * Math.PI * 2;
+          positions[i * 3] = (Math.random() - 0.5) * 24;
+          positions[i * 3 + 1] = (Math.random() - 0.5) * 24;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 24;
+        }
+
+        buildTargetsForMode(state.mode);
+        for (let i = 0; i < PARTICLE_COUNT * 3; i++) {
+          positions[i] = targets[i];
+          colors[i] = targetColors[i];
+        }
+        mainGeometry.attributes.position.needsUpdate = true;
+        mainGeometry.attributes.color.needsUpdate = true;
+
+        window.addEventListener('resize', () => {
+          const nw = dom.container.clientWidth || window.innerWidth;
+          const nh = dom.container.clientHeight || window.innerHeight;
+          camera.aspect = nw / nh;
+          camera.updateProjectionMatrix();
+          renderer.setSize(nw, nh);
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        });
+      }
+
+      // =========================================================================
+      // 3D CREATION TARGET GENERATORS
+      // =========================================================================
+      let cachedLoveCodeBuffer = null;
+
+      function sampleLoveCodeText() {
+        const c = document.createElement('canvas');
+        c.width = 1280;
+        c.height = 360;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, c.width, c.height);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '800 154px "Inter", system-ui, sans-serif';
+        ctx.fillText('I LOVE CODE', c.width / 2, c.height / 2);
+
+        const data = ctx.getImageData(0, 0, c.width, c.height).data;
+        const pts = [];
+        for (let y = 0; y < c.height; y += 2) {
+          for (let x = 0; x < c.width; x += 2) {
+            if (data[(y * c.width + x) * 4] > 115) {
+              pts.push({
+                x: ((x / c.width) - 0.5) * 16.5,
+                y: -((y / c.height) - 0.5) * 4.8,
+              });
+            }
+          }
+        }
+        return pts;
+      }
+
+      function buildTargetsForMode(mode) {
+        const cfg = MODE_CONFIG[mode] || MODE_CONFIG.saturn;
+        const c = new THREE.Color();
+
+        if (mode === 'saturn') {
+          const coreCount = Math.floor(PARTICLE_COUNT * 0.44);
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const idx = i * 3;
+            if (i < coreCount) {
+              const u = Math.random();
+              const v = Math.random();
+              const theta = u * Math.PI * 2;
+              const phi = Math.acos(2 * v - 1);
+              const r = 2.75 * (0.93 + Math.random() * 0.1);
+
+              targets[idx] = r * Math.sin(phi) * Math.cos(theta);
+              targets[idx + 1] = r * Math.cos(phi) * 0.9;
+              targets[idx + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+              const stripe = 0.5 + 0.5 * Math.sin(targets[idx + 1] * 4.2);
+              c.lerpColors(cfg.primary, cfg.secondary, stripe);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            } else {
+              const ang = Math.random() * Math.PI * 2;
+              const zone = Math.random();
+              let rad;
+              if (zone < 0.52) {
+                rad = 3.75 + Math.random() * 1.65;
+              } else if (zone < 0.62) {
+                rad = 5.45 + Math.random() * 0.35;
+              } else {
+                rad = 5.85 + Math.random() * 1.65;
+              }
+
+              const lx = Math.cos(ang) * rad;
+              const ly = (Math.random() - 0.5) * 0.16;
+              const lz = Math.sin(ang) * rad;
+
+              const tiltZ = 0.44;
+              const tiltX = 0.24;
+              const tx = lx * Math.cos(tiltZ) - ly * Math.sin(tiltZ);
+              const ty1 = lx * Math.sin(tiltZ) + ly * Math.cos(tiltZ);
+              targets[idx] = tx;
+              targets[idx + 1] = ty1 * Math.cos(tiltX) - lz * Math.sin(tiltX);
+              targets[idx + 2] = ty1 * Math.sin(tiltX) + lz * Math.cos(tiltX);
+
+              const mix = Math.min(1, Math.max(0, (rad - 3.75) / 3.75));
+              c.lerpColors(cfg.gold, cfg.accent, mix);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            }
+          }
+        } else if (mode === 'love_code') {
+          if (!cachedLoveCodeBuffer) {
+            cachedLoveCodeBuffer = sampleLoveCodeText();
+          }
+          const textCount = Math.floor(PARTICLE_COUNT * 0.78);
+          const pts = cachedLoveCodeBuffer;
+
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const idx = i * 3;
+            if (i < textCount && pts.length > 0) {
+              const p = pts[(i * 104729) % pts.length];
+              targets[idx] = p.x + (Math.random() - 0.5) * 0.065;
+              targets[idx + 1] = p.y + (Math.random() - 0.5) * 0.065;
+              targets[idx + 2] = (Math.random() - 0.5) * 0.95;
+
+              const grad = 0.5 + 0.5 * Math.sin(targets[idx] * 0.42);
+              c.lerpColors(cfg.primary, cfg.secondary, grad);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            } else {
+              // Parametric glowing heart aura framing "I LOVE CODE"
+              const t = (i / Math.max(1, PARTICLE_COUNT - textCount)) * Math.PI * 2;
+              const hx = 16 * Math.pow(Math.sin(t), 3);
+              const hy =
+                13 * Math.cos(t) -
+                5 * Math.cos(2 * t) -
+                2 * Math.cos(3 * t) -
+                Math.cos(4 * t);
+              const s = 0.165 + (Math.random() - 0.5) * 0.03;
+              targets[idx] = hx * s;
+              targets[idx + 1] = hy * s + 0.3;
+              targets[idx + 2] = (Math.random() - 0.5) * 1.6;
+
+              c.lerpColors(cfg.primary, cfg.gold, Math.random());
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            }
+          }
+        } else if (mode === 'tree') {
+          const foliageCount = Math.floor(PARTICLE_COUNT * 0.68);
+          const garlandCount = Math.floor(PARTICLE_COUNT * 0.15);
+          const starCount = Math.floor(PARTICLE_COUNT * 0.08);
+          const trunkCount = Math.floor(PARTICLE_COUNT * 0.03);
+
+          const height = 9.0;
+          const baseY = -4.3;
+
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const idx = i * 3;
+            if (i < foliageCount) {
+              const hNorm = Math.random();
+              const y = baseY + hNorm * height;
+              const maxR = (1.0 - hNorm * 0.92) * 4.2;
+              const tierMod = 0.84 + 0.24 * Math.sin(hNorm * Math.PI * 16);
+              const r = maxR * tierMod * Math.pow(Math.random(), 0.42);
+              const angle = hNorm * Math.PI * 20 + Math.random() * 0.9;
+
+              targets[idx] = Math.cos(angle) * r;
+              targets[idx + 1] = y;
+              targets[idx + 2] = Math.sin(angle) * r;
+
+              c.lerpColors(cfg.primary, cfg.secondary, hNorm);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            } else if (i < foliageCount + garlandCount) {
+              const t = Math.random();
+              const y = baseY + t * (height - 0.3);
+              const r = (1.0 - t * 0.9) * 4.28;
+              const angle = t * Math.PI * 16 + (i % 4) * (Math.PI / 2);
+
+              targets[idx] = Math.cos(angle) * r;
+              targets[idx + 1] = y;
+              targets[idx + 2] = Math.sin(angle) * r;
+
+              const col = i % 2 === 0 ? cfg.gold : cfg.accent;
+              targetColors[idx] = col.r;
+              targetColors[idx + 1] = col.g;
+              targetColors[idx + 2] = col.b;
+            } else if (i < foliageCount + garlandCount + starCount) {
+              const starY = baseY + height + 0.72;
+              const ang = Math.random() * Math.PI * 2;
+              const sr = (0.35 + 0.65 * Math.abs(Math.cos(ang * 2.5))) * (0.15 + Math.random() * 0.85) * 1.25;
+              targets[idx] = Math.cos(ang) * sr;
+              targets[idx + 1] = starY + Math.sin(ang) * sr;
+              targets[idx + 2] = (Math.random() - 0.5) * 0.5;
+
+              c.copy(cfg.gold).lerp(new THREE.Color('#ffffff'), 0.5);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            } else if (i < foliageCount + garlandCount + starCount + trunkCount) {
+              const ang = Math.random() * Math.PI * 2;
+              const r = Math.random() * 0.7;
+              targets[idx] = Math.cos(ang) * r;
+              targets[idx + 1] = baseY - 0.35 - Math.random() * 1.1;
+              targets[idx + 2] = Math.sin(ang) * r;
+
+              targetColors[idx] = 0.58;
+              targetColors[idx + 1] = 0.33;
+              targetColors[idx + 2] = 0.16;
+            } else {
+              const ang = Math.random() * Math.PI * 2;
+              const r = 3.5 + Math.random() * 5.8;
+              targets[idx] = Math.cos(ang) * r;
+              targets[idx + 1] = baseY - 1.2 + Math.random() * (height + 2.8);
+              targets[idx + 2] = Math.sin(ang) * r;
+
+              targetColors[idx] = 0.94;
+              targetColors[idx + 1] = 0.98;
+              targetColors[idx + 2] = 1.0;
+            }
+          }
+        } else if (mode === 'gift') {
+          const size = 4.8;
+          const half = size / 2;
+          const bodyCount = Math.floor(PARTICLE_COUNT * 0.56);
+          const ribbonCount = Math.floor(PARTICLE_COUNT * 0.22);
+          const bowCount = Math.floor(PARTICLE_COUNT * 0.13);
+
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const idx = i * 3;
+            if (i < bodyCount) {
+              const face = i % 6;
+              const u = (Math.random() - 0.5) * size;
+              const v = (Math.random() - 0.5) * size;
+              const jitter = (Math.random() - 0.5) * 0.12;
+
+              if (face === 0) { targets[idx] = half + jitter; targets[idx + 1] = u; targets[idx + 2] = v; }
+              else if (face === 1) { targets[idx] = -half - jitter; targets[idx + 1] = u; targets[idx + 2] = v; }
+              else if (face === 2) { targets[idx] = u; targets[idx + 1] = half + jitter; targets[idx + 2] = v; }
+              else if (face === 3) { targets[idx] = u; targets[idx + 1] = -half - jitter; targets[idx + 2] = v; }
+              else if (face === 4) { targets[idx] = u; targets[idx + 1] = v; targets[idx + 2] = half + jitter; }
+              else { targets[idx] = u; targets[idx + 1] = v; targets[idx + 2] = -half - jitter; }
+
+              c.lerpColors(cfg.primary, cfg.secondary, (targets[idx + 1] + half) / size);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            } else if (i < bodyCount + ribbonCount) {
+              const strip = (Math.random() - 0.5) * 0.58;
+              const ang = Math.random() * Math.PI * 2;
+              const r = half * 1.03;
+              if (i % 2 === 0) {
+                targets[idx] = strip;
+                targets[idx + 1] = Math.cos(ang) * r;
+                targets[idx + 2] = Math.sin(ang) * r;
+              } else {
+                targets[idx] = Math.cos(ang) * r;
+                targets[idx + 1] = Math.sin(ang) * r;
+                targets[idx + 2] = strip;
+              }
+              targetColors[idx] = cfg.gold.r;
+              targetColors[idx + 1] = cfg.gold.g;
+              targetColors[idx + 2] = cfg.gold.b;
+            } else if (i < bodyCount + ribbonCount + bowCount) {
+              const t = Math.random() * Math.PI * 2;
+              targets[idx] = Math.sin(t) * 1.48 + (Math.random() - 0.5) * 0.14;
+              targets[idx + 1] = half + 0.28 + Math.abs(Math.sin(t * 2)) * 0.95;
+              targets[idx + 2] = Math.cos(t) * 1.15 + (Math.random() - 0.5) * 0.14;
+
+              c.copy(cfg.gold).lerp(cfg.accent, 0.35);
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            } else {
+              const ang = Math.random() * Math.PI * 2;
+              const r = 3.5 + Math.random() * 4.0;
+              targets[idx] = Math.cos(ang) * r;
+              targets[idx + 1] = (Math.random() - 0.5) * 7.2;
+              targets[idx + 2] = Math.sin(ang) * r;
+
+              c.lerpColors(cfg.gold, cfg.accent, Math.random());
+              targetColors[idx] = c.r;
+              targetColors[idx + 1] = c.g;
+              targetColors[idx + 2] = c.b;
+            }
+          }
+        } else {
+          // 'burst' / 0 fingers / fist: swirling cosmic burst
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const idx = i * 3;
+            const arm = i % 5;
+            const u = Math.random();
+            const rad = 0.8 + Math.pow(u, 0.72) * 8.6;
+            const ang = u * Math.PI * 6 + (arm * Math.PI * 2) / 5;
+
+            targets[idx] = Math.cos(ang) * rad + (Math.random() - 0.5) * 0.85;
+            targets[idx + 1] = (Math.random() - 0.5) * (4.2 * (1 - u * 0.45));
+            targets[idx + 2] = Math.sin(ang) * rad + (Math.random() - 0.5) * 0.85;
+
+            c.lerpColors(cfg.primary, cfg.secondary, u);
+            targetColors[idx] = c.r;
+            targetColors[idx + 1] = c.g;
+            targetColors[idx + 2] = c.b;
+          }
+        }
+
+        mainGeometry.attributes.color.needsUpdate = true;
+      }
+
+      function applyGestureMode(nextMode) {
+        if (!MODE_CONFIG[nextMode] || state.mode === nextMode) return;
+        state.mode = nextMode;
+        const cfg = MODE_CONFIG[nextMode];
+
+        scene.fog.color.copy(cfg.fog);
+        renderer.setClearColor(cfg.fog, 1);
+        buildTargetsForMode(nextMode);
+
+        // Kinetic burst wave on pose switch
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const idx = i * 3;
+          velocities[idx] += (Math.random() - 0.5) * 3.2;
+          velocities[idx + 1] += (Math.random() - 0.5) * 3.2;
+          velocities[idx + 2] += (Math.random() - 0.5) * 3.2;
+        }
+
+        dom.creationIcon.textContent = cfg.icon;
+        dom.creationTitle.textContent = cfg.title;
+        dom.creationHint.textContent = cfg.hint;
+
+        document.querySelectorAll('[id^="legend-"]').forEach((el) => {
+          el.classList.remove('ring-1', 'ring-cyan-400', 'bg-white/15');
+        });
+        const activeEl = document.getElementById(cfg.legendId);
+        if (activeEl) {
+          activeEl.classList.add('ring-1', 'ring-cyan-400', 'bg-white/15');
+        }
+
+        playGestureChime(cfg.freq);
+      }
+
+      // =========================================================================
+      // ANIMATION LOOP (SPRING MORPH, ZOOM, HAND AURA, ORBIT CAMERA)
+      // =========================================================================
+      let lastTime = performance.now();
+      let fpsFrames = 0;
+      let fpsTimer = 0;
+      let auraCursor = 0;
+
+      function updateAuraTrail(dt) {
+        const legTwoHands = document.getElementById('legend-two_hands');
+        if (legTwoHands) {
+          legTwoHands.classList.toggle('ring-1', state.twoHandActive);
+          legTwoHands.classList.toggle('ring-fuchsia-400', state.twoHandActive);
+          legTwoHands.classList.toggle('bg-white/15', state.twoHandActive);
+        }
+
+        if (state.hasHandAura) {
+          const idx = (auraCursor % AURA_COUNT) * 3;
+          auraPositions[idx] = state.smoothedHandPos.x + (Math.random() - 0.5) * 0.45;
+          auraPositions[idx + 1] = state.smoothedHandPos.y + (Math.random() - 0.5) * 0.45;
+          auraPositions[idx + 2] = state.smoothedHandPos.z + (Math.random() - 0.5) * 0.45;
+
+          const cfg = MODE_CONFIG[state.mode];
+          auraColors[idx] = cfg.accent.r;
+          auraColors[idx + 1] = cfg.accent.g;
+          auraColors[idx + 2] = cfg.accent.b;
+          auraCursor++;
+        } else {
+          // Gently drift aura particles away when no hand is present
+          for (let i = 0; i < AURA_COUNT; i++) {
+            auraPositions[i * 3 + 1] += (-18 - auraPositions[i * 3 + 1]) * Math.min(1, dt * 2.5);
+          }
+        }
+        auraGeometry.attributes.position.needsUpdate = true;
+        auraGeometry.attributes.color.needsUpdate = true;
+      }
+
+      function renderFrame(now) {
+        requestAnimationFrame(renderFrame);
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        state.time += dt;
+
+        fpsFrames++;
+        fpsTimer += dt;
+        if (fpsTimer >= 0.5) {
+          dom.hudFps.textContent = String(Math.round(fpsFrames / fpsTimer));
+          fpsFrames = 0;
+          fpsTimer = 0;
+        }
+
+        state.currentZoom += (state.targetZoom - state.currentZoom) * Math.min(1, dt * 8.0);
+        dom.hudZoom.textContent = `${state.currentZoom.toFixed(2)}x`;
+
+        const stiffness = 5.6;
+        const damping = Math.pow(0.075, dt);
+        const z = state.currentZoom;
+        const t = state.time;
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const idx = i * 3;
+          const ph = seeds[i];
+
+          const waveY = Math.sin(t * 2.2 + ph) * 0.045;
+          const waveX = Math.cos(t * 1.7 + ph) * 0.035;
+
+          const tx = targets[idx] * z + waveX;
+          const ty = targets[idx + 1] * z + waveY;
+          const tz = targets[idx + 2] * z;
+
+          const ax = (tx - positions[idx]) * stiffness;
+          const ay = (ty - positions[idx + 1]) * stiffness;
+          const az = (tz - positions[idx + 2]) * stiffness;
+
+          velocities[idx] = (velocities[idx] + ax * dt) * damping;
+          velocities[idx + 1] = (velocities[idx + 1] + ay * dt) * damping;
+          velocities[idx + 2] = (velocities[idx + 2] + az * dt) * damping;
+
+          positions[idx] += velocities[idx] * dt;
+          positions[idx + 1] += velocities[idx + 1] * dt;
+          positions[idx + 2] += velocities[idx + 2] * dt;
+
+          colors[idx] += (targetColors[idx] - colors[idx]) * Math.min(1, dt * 5.0);
+          colors[idx + 1] += (targetColors[idx + 1] - colors[idx + 1]) * Math.min(1, dt * 5.0);
+          colors[idx + 2] += (targetColors[idx + 2] - colors[idx + 2]) * Math.min(1, dt * 5.0);
+        }
+
+        mainPoints.rotation.y += (state.mode === 'burst' ? 0.58 : 0.22) * dt;
+        starPoints.rotation.y -= 0.025 * dt;
+
+        // Ambient snow/star drift
+        const sAttr = starGeometry.attributes.position;
+        for (let i = 0; i < sAttr.count; i++) {
+          let sy = sAttr.getY(i) - 1.2 * dt;
+          if (sy < -22) sy = 22;
+          sAttr.setY(i, sy);
+        }
+        sAttr.needsUpdate = true;
+
+        updateAuraTrail(dt);
+
+        // Smooth camera orbit + subtle hand-driven angle modulation
+        const handYawOffset = state.hasHandAura ? state.smoothedHandPos.x * 0.14 : 0;
+        const handPitchOffset = state.hasHandAura ? -state.smoothedHandPos.y * 0.09 : 0;
+
+        orbitState.yaw += (orbitState.targetYaw + handYawOffset - orbitState.yaw) * Math.min(1, dt * 6);
+        orbitState.pitch += (orbitState.targetPitch + handPitchOffset - orbitState.pitch) * Math.min(1, dt * 6);
+        orbitState.distance += (orbitState.targetDistance - orbitState.distance) * Math.min(1, dt * 6);
+
+        const phi = Math.max(0.25, Math.min(Math.PI - 0.25, orbitState.pitch));
+        camera.position.set(
+          orbitState.distance * Math.sin(phi) * Math.sin(orbitState.yaw),
+          orbitState.distance * Math.cos(phi),
+          orbitState.distance * Math.sin(phi) * Math.cos(orbitState.yaw)
+        );
+        camera.lookAt(0, 0, 0);
+
+        mainGeometry.attributes.position.needsUpdate = true;
+        mainGeometry.attributes.color.needsUpdate = true;
+        renderer.render(scene, camera);
+      }
+
+      // =========================================================================
+      // MEDIAPIPE HANDS GESTURE & TWO-HAND ZOOM ENGINE
+      // =========================================================================
+      const BONE_PAIRS = [
+        [0, 1], [1, 2], [2, 3], [3, 4],
+        [0, 5], [5, 6], [6, 7], [7, 8],
+        [5, 9], [9, 10], [10, 11], [11, 12],
+        [9, 13], [13, 14], [14, 15], [15, 16],
+        [13, 17], [17, 18], [18, 19], [19, 20],
+        [0, 17]
+      ];
+
+      function countHandFingers(lm) {
+        let count = 0;
+
+        // Thumb extended if tip is farther from index MCP than IP joint is
+        const thumbTip = lm[4];
+        const thumbIp = lm[3];
+        const indexMcp = lm[5];
+        if (
+          Math.hypot(thumbTip.x - indexMcp.x, thumbTip.y - indexMcp.y) >
+          Math.hypot(thumbIp.x - indexMcp.x, thumbIp.y - indexMcp.y) * 1.12
+        ) {
+          count++;
+        }
+
+        // Index, Middle, Ring, Pinky
+        const tips = [8, 12, 16, 20];
+        const pips = [6, 10, 14, 18];
+        for (let i = 0; i < 4; i++) {
+          if (lm[tips[i]].y < lm[pips[i]].y - 0.025) {
+            count++;
+          }
+        }
+        return count;
+      }
+
+      function drawHandSkeleton(multiHands) {
+        const ctx = dom.skeletonCanvas.getContext('2d');
+        const w = dom.skeletonCanvas.width;
+        const h = dom.skeletonCanvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        multiHands.forEach((lm, idx) => {
+          const color = idx === 0 ? '#22d3ee' : '#f472b6';
+          ctx.save();
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = color;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(2, w / 140);
+
+          for (const [a, b] of BONE_PAIRS) {
+            ctx.beginPath();
+            ctx.moveTo(lm[a].x * w, lm[a].y * h);
+            ctx.lineTo(lm[b].x * w, lm[b].y * h);
+            ctx.stroke();
+          }
+
+          for (let i = 0; i < lm.length; i++) {
+            const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
+            ctx.beginPath();
+            ctx.arc(lm[i].x * w, lm[i].y * h, isTip ? 4.5 : 2.6, 0, Math.PI * 2);
+            ctx.fillStyle = isTip ? '#ffffff' : color;
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+      }
+
+      function onHandsDetected(results) {
+        const hands = results.multiHandLandmarks || [];
+        const hCount = hands.length;
+        state.handCount = hCount;
+        dom.hudHands.textContent = String(hCount);
+
+        const rect = dom.skeletonCanvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          if (
+            dom.skeletonCanvas.width !== Math.round(rect.width) ||
+            dom.skeletonCanvas.height !== Math.round(rect.height)
+          ) {
+            dom.skeletonCanvas.width = Math.round(rect.width);
+            dom.skeletonCanvas.height = Math.round(rect.height);
+          }
+        }
+
+        drawHandSkeleton(hands);
+
+        if (hCount === 0) {
+          state.hasHandAura = false;
+          state.twoHandActive = false;
+          state.twoHandBaseDist = null;
+          state.poseCode = '0';
+          dom.hudPose.textContent = '0';
+          dom.twoHandZoomTag.classList.add('hidden');
+          return;
+        }
+
+        // Smooth 3D hand aura position from palm center (landmark 9)
+        const palm1 = hands[0][9];
+        const worldX = -(palm1.x - 0.5) * 12;
+        const worldY = -(palm1.y - 0.5) * 8;
+        const worldZ = (0.5 - palm1.z) * 6;
+        state.smoothedHandPos.lerp(new THREE.Vector3(worldX, worldY, worldZ), 0.25);
+        state.hasHandAura = true;
+
+        const f1 = countHandFingers(hands[0]);
+        let detectedPoseNum = f1;
+
+        // Detect "6" pose either via two hands summing to 6 (e.g. 5 + 1) or single-hand custom combo
+        if (hCount >= 2) {
+          const f2 = countHandFingers(hands[1]);
+          if (f1 + f2 === 6) {
+            detectedPoseNum = 6;
+          }
+        }
+
+        state.poseCode = String(detectedPoseNum);
+        dom.hudPose.textContent = state.poseCode;
+
+        // Two-hand distance zoom (phóng to / phóng nhỏ) + subtle two-hand orbit
+        if (hCount >= 2) {
+          state.twoHandActive = true;
+          dom.twoHandZoomTag.classList.remove('hidden');
+          const pA = hands[0][9];
+          const pB = hands[1][9];
+          const dist = Math.hypot(pA.x - pB.x, pA.y - pB.y);
+
+          if (state.twoHandBaseDist === null) {
+            state.twoHandBaseDist = Math.max(0.08, dist);
+            state.twoHandBaseZoom = state.targetZoom;
+          } else {
+            const scaleFactor = 1 + (dist / state.twoHandBaseDist - 1) * 1.45;
+            state.targetZoom = Math.max(0.45, Math.min(2.35, state.twoHandBaseZoom * scaleFactor));
+          }
+
+          const midX = (pA.x + pB.x) * 0.5 - 0.5;
+          const midY = (pA.y + pB.y) * 0.5 - 0.5;
+          orbitState.targetYaw = 0.35 - midX * 1.8;
+          orbitState.targetPitch = 1.22 - midY * 0.9;
+        } else {
+          state.twoHandActive = false;
+          state.twoHandBaseDist = null;
+          dom.twoHandZoomTag.classList.add('hidden');
+        }
+
+        // Map finger/pose count -> 3D creation mode (with short stability filter)
+        let mappedMode = null;
+        if (detectedPoseNum === 1) {
+          mappedMode = 'saturn';
+        } else if (detectedPoseNum === 2 || detectedPoseNum === 6) {
+          mappedMode = 'love_code';
+        } else if (detectedPoseNum === 3) {
+          mappedMode = 'tree';
+        } else if (detectedPoseNum === 5) {
+          mappedMode = 'gift';
+        } else if (detectedPoseNum === 0) {
+          mappedMode = 'burst';
+        }
+
+        if (mappedMode) {
+          if (state.stableCandidate === mappedMode) {
+            state.stableFrames++;
+          } else {
+            state.stableCandidate = mappedMode;
+            state.stableFrames = 1;
+          }
+          if (state.stableFrames >= 5) {
+            applyGestureMode(mappedMode);
+          }
+        }
+      }
+
+      async function activateCameraGestureEngine() {
+        if (state.cameraStarted && dom.video.srcObject) {
+          return;
+        }
+
+        dom.cameraErrorBox.classList.add('hidden');
+        dom.cameraDiagnosticsBox.classList.add('hidden');
+        dom.startCameraBtn.disabled = true;
+        dom.startCameraBtn.textContent = 'Đang kết nối Camera & MediaPipe Hands...';
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showCameraError(
+            'Trình duyệt không hỗ trợ getUserMedia. Hãy mở trang qua HTTPS hoặc localhost bằng Chrome/Edge/Safari.',
+            { code: 'UNSUPPORTED_API', secureContext: Boolean(window.isSecureContext) }
+          );
+          return;
+        }
+
+        // Stop any stale stream before requesting a fresh one
+        if (dom.video.srcObject && typeof dom.video.srcObject.getTracks === 'function') {
+          try {
+            dom.video.srcObject.getTracks().forEach((tr) => tr.stop());
+          } catch (_) {
+            // Ignore cleanup errors
+          }
+          dom.video.srcObject = null;
+        }
+
+        const constraintsList = [
+          { video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: { ideal: 'user' } }, audio: false },
+          { video: { facingMode: 'user' }, audio: false },
+          { video: true, audio: false },
+        ];
+
+        let stream = null;
+        let lastStreamError = null;
+
+        for (const constraints of constraintsList) {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia(constraints);
+            if (stream) break;
+          } catch (err) {
+            lastStreamError = err;
+            // Do not keep retrying fallback constraints if permission was explicitly denied
+            if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+              break;
+            }
+          }
+        }
+
+        if (!stream) {
+          const errName = (lastStreamError && lastStreamError.name) || 'UnknownError';
+          let message = 'Không thể mở camera lúc này. Bạn có thể bấm thử lại sau khi kiểm tra quyền hoặc ứng dụng đang dùng camera.';
+
+          if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+            message = 'Trình duyệt đang chặn hoặc chưa cấp quyền camera. Hãy mở biểu tượng ổ khóa/quyền trên thanh địa chỉ, chọn Allow cho Camera rồi bấm "Thử Bật Lại Camera".';
+          } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+            message = 'Không tìm thấy thiết bị camera nào. Hãy kiểm tra kết nối webcam rồi thử lại.';
+          } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+            message = 'Camera đang bị ứng dụng khác (Zoom, Meet, tab khác) khóa tạm thời. Hãy tắt ứng dụng đang dùng camera rồi bấm thử lại.';
+          } else if (errName === 'OverconstrainedError') {
+            message = 'Độ phân giải camera yêu cầu không được hỗ trợ. Đang thử lại với cấu hình mặc định...';
+          } else if (!window.isSecureContext) {
+            message = 'Cần chạy qua HTTPS hoặc localhost để trình duyệt cho phép truy cập camera.';
+          }
+
+          showCameraError(message, {
+            errorName: errName,
+            secureContext: Boolean(window.isSecureContext),
+            message: lastStreamError && lastStreamError.message ? lastStreamError.message : 'No details',
+          });
+          return;
+        }
+
+        try {
+          dom.video.srcObject = stream;
+          await dom.video.play();
+
+          const handsModel = new window.Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+          });
+          handsModel.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.65,
+            minTrackingConfidence: 0.58,
+          });
+          handsModel.onResults(onHandsDetected);
+
+          state.cameraStarted = true;
+          dom.cameraGate.classList.add('hidden');
+          dom.camIdlePlaceholder.classList.add('hidden');
+          dom.camStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          dom.camStatusLabel.textContent = 'Gesture Active';
+          dom.skeletonDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+
+          const pumpFrames = async () => {
+            if (!state.cameraStarted) return;
+            if (dom.video.readyState >= 2) {
+              try {
+                await handsModel.send({ image: dom.video });
+              } catch (_) {
+                // Ignore transient frame errors
+              }
+            }
+            requestAnimationFrame(pumpFrames);
+          };
+          requestAnimationFrame(pumpFrames);
+        } catch (err) {
+          showCameraError('Camera đã mở nhưng gặp lỗi khi khởi tạo luồng xử lý cử chỉ. Hãy bấm thử lại.', {
+            errorName: (err && err.name) || 'PipelineError',
+            secureContext: Boolean(window.isSecureContext),
+            message: err && err.message ? err.message : 'Hands pipeline failure',
+          });
+        }
+      }
+
+      function showCameraError(msg, diag = null) {
+        state.cameraStarted = false;
+        dom.startCameraBtn.disabled = false;
+        dom.startCameraBtn.textContent = 'Thử Bật Lại Camera';
+        dom.cameraErrorBox.textContent = msg;
+        dom.cameraErrorBox.classList.remove('hidden');
+
+        if (diag) {
+          dom.cameraDiagnosticsBox.innerHTML = [
+            `<div>STATUS: <span class="text-rose-300">${diag.errorName || 'ERROR'}</span></div>`,
+            `<div>SECURE_CONTEXT: <span class="text-cyan-300">${diag.secureContext ? 'true' : 'false'}</span></div>`,
+            `<div>DETAIL: <span class="text-slate-400">${diag.message || 'N/A'}</span></div>`,
+          ].join('');
+          dom.cameraDiagnosticsBox.classList.remove('hidden');
+        }
+
+        dom.camStatusDot.className = 'w-2 h-2 rounded-full bg-rose-400';
+        dom.camStatusLabel.textContent = 'Camera Ready / Retry';
+      }
+
+      dom.startCameraBtn.addEventListener('click', activateCameraGestureEngine);
+
+      window.addEventListener('load', () => {
+        initThree();
+        const initialCfg = MODE_CONFIG[state.mode];
+        const el = document.getElementById(initialCfg.legendId);
+        if (el) el.classList.add('ring-1', 'ring-cyan-400', 'bg-white/15');
+        requestAnimationFrame(renderFrame);
+
+        // Automatically attempt getUserMedia on load while keeping smooth retry UI if blocked
+        setTimeout(() => {
+          activateCameraGestureEngine();
+        }, 250);
+      });
+    })();
+  </script>
+</body>
+</html>
